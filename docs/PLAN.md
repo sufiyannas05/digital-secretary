@@ -19,7 +19,7 @@
 
 ---
 
-## 2. Per-step detailsss
+## 2. Per-step details
 
 ### Step 1 — Project setup + UI foundation ✅
 
@@ -152,6 +152,57 @@
 - Auth → Frontend: session + sign-in/out components.
 - PDF/Gemini → Frontend: upload response (file id) and parse response (`SyllabusEvent[]`).
 - Auth → Calendar: `access_token` or `getServerSession` in `/api/calendar/insert`.
+
+---
+
+## 3b. Conflict-free 4-person setup (2 Frontend, 1 Auth, 1 Backend)
+
+Use this when **2 people do Frontend (Step 1 / UI)**, **1 does Step 2 (Auth + Google OAuth/Calendar in the console)**, and **1 does backend** (you).
+
+### File ownership (no overlap)
+
+| Person | Scope | Your files only | Do not touch |
+|--------|-------|-----------------|--------------|
+| **Frontend A** | Landing, layout, header/footer | `app/page.tsx`, `app/globals.css`, `components/layout/site-header.tsx`, `components/layout/site-footer.tsx` | `app/api/`, `lib/auth.ts`, `components/auth/`, `components/upload/`, `components/events/` |
+| **Frontend B** | Dashboard, future events/upload shells | `app/dashboard/page.tsx`, `components/events/` (Step 6), `components/upload/` (Step 3 UI, if not done by Backend) | Same as Frontend A; don’t both edit `app/layout.tsx` at once |
+| **Auth (Step 2)** | NextAuth, Google OAuth, Calendar API setup | `app/api/auth/[...nextauth]/route.ts`, `lib/auth.ts`, `app/providers.tsx`, `components/auth/*`, `app/api/calendar/insert/route.ts`, `lib/google/calendar.ts` | `app/page.tsx`, `app/dashboard/page.tsx`, `components/layout/`, `app/api/syllabus/`, `lib/pdf/`, `lib/gemini/` |
+| **Backend (you)** | Steps 3–5: Upload API, PDF extract, cache, rate limit, Gemini | `app/api/syllabus/upload/route.ts`, `app/api/syllabus/parse/route.ts`, `lib/pdf/`, `lib/cache.ts`, `lib/rate-limit.ts`, `lib/gemini/`, `lib/types/events.ts`, `validators/` | `app/api/auth/`, `lib/auth.ts`, `app/providers.tsx`, `components/auth/`, `app/page.tsx`, `app/dashboard/page.tsx`, `components/layout/` |
+
+### Shared files — who edits once
+
+- **`app/layout.tsx`**  
+  - Auth needs to wrap `children` in `<SessionProvider>`.  
+  - **Rule:** Auth person adds the provider. Frontend does not add layout-only wrappers at the same time. Merge order: Frontend A merges first, then Auth adds `SessionProvider` in a separate PR.
+
+- **`components/layout/site-header.tsx`**  
+  - Auth needs sign-in/out and session.  
+  - **Rule:** Auth person adds `SignInButton` / `SignOutButton` and session-based rendering. Frontend does not refactor the header while Auth is adding auth UI. Merge: Frontend A first, then Auth.
+
+### Branches for this setup
+
+- `feat/ui-foundation` — Frontend A + B (coordinate so they don’t edit the same file; or one does `app/` + `components/layout/`, the other does `app/dashboard/` and `components/events/` placeholder).
+- `feat/auth-google` — Auth (Step 2).
+- `feat/upload-extract-gemini` — Backend (you): Step 3 + 4 + 5 in one branch, or split into `feat/upload`, `feat/extract-cache-ratelimit`, `feat/gemini-parse` and merge in that order to avoid two people editing `app/api/syllabus/parse/route.ts`.
+
+### Merge order to avoid conflicts
+
+1. `main` ← `feat/ui-foundation` (Frontend A+B).
+2. `main` ← `feat/auth-google` (Auth) — only then does Calendar insert in Step 7 work.
+3. `main` ← `feat/upload` (you, if split) then `feat/extract-cache-ratelimit` then `feat/gemini-parse`; or `main` ← `feat/upload-extract-gemini` (you, all of 3+4+5).
+
+### What the Backend person (you) should work on
+
+**Best option: Step 4 + Step 5 (extract, cache, rate limit, Gemini)**  
+- **Why:** No overlapping files with Frontend or Auth. You own `lib/pdf/`, `lib/cache.ts`, `lib/rate-limit.ts`, `lib/gemini/`, `lib/types/events.ts`, `app/api/syllabus/parse/route.ts`, and `validators/events.ts`.  
+- **Order:** Implement Step 4 (extract + cache + rate limit) first, then Step 5 (Gemini + parse route that uses Step 4). For early testing, the parse route can accept `{ text: string }` in the body so you don’t need the upload API.  
+- **Branch:** `feat/extract-cache-ratelimit` then `feat/gemini-parse`, or a single `feat/parse-pipeline` with both.
+
+**Alternative: Step 3 (Upload + validation) instead of or before Step 4+5**  
+- You own: `app/api/syllabus/upload/route.ts`, `validators/syllabus.ts`, and optionally `components/upload/syllabus-dropzone.tsx`.  
+- **Overlap:** Only if you create the dropzone — Frontend might later style it. Agree that `components/upload/` is yours for Step 3; Frontend only imports it into the dashboard.  
+- **Branch:** `feat/upload-validation`.
+
+**Suggested for you:** Start with **Step 4** (extract, cache, rate limit). It’s 100% in `lib/` and `app/api/syllabus/parse/`, so zero conflicts. Then do **Step 5** (Gemini + parse route). Step 3 (Upload) can be done by you afterwards or by a frontend person if they want to own the dropzone; the parse API only needs *text* or a way to get the PDF — you can define a minimal `POST /api/syllabus/parse` with `{ text }` and add file-by-id later when Upload exists.
 
 ---
 
