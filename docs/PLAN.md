@@ -37,7 +37,8 @@
 
 ### Step 2 — Auth + Google Calendar scope
 
-**Goal:** NextAuth with Google provider, `calendar.events` scope, sign-in/out flow.
+**Goal:** NextAuth with Google provider, `calendar.events` scope, sign-in/out flow.  
+**How-to:** See **§2a. Implementing Google OAuth and Google Calendar API** (Google Cloud Console, OAuth consent, credentials, env vars, NextAuth provider, storing `access_token`/`refresh_token`).
 
 **Key files:**
 - `app/api/auth/[...nextauth]/route.ts`
@@ -49,6 +50,79 @@
 
 **Verify:**
 - Sign in with Google; session shows in UI; after consent, `calendar.events` appears in Google account permissions. Sign out clears session.
+
+---
+
+### 2a. Implementing Google OAuth and Google Calendar API
+
+Use this as a reference when doing **Step 2 (Auth)** and **Step 7 (Add to Google Calendar)**. No code here—only setup and conceptual flow.
+
+#### Google OAuth (for NextAuth)
+
+1. **Google Cloud Console**
+   - Go to [console.cloud.google.com](https://console.cloud.google.com).
+   - Create a project or select an existing one.
+
+2. **OAuth consent screen**
+   - **APIs & Services → OAuth consent screen**
+   - User type: **External** (or **Internal** if Google Workspace only).
+   - App name, support email, developer contact.
+   - **Scopes → Add or remove scopes** → add:
+     - `https://www.googleapis.com/auth/calendar.events` (create/update/delete events; recommended),
+     - or `https://www.googleapis.com/auth/calendar` (full calendar access).
+   - Add test users if the app is in “Testing” (before publishing).
+
+3. **OAuth 2.0 credentials**
+   - **APIs & Services → Credentials → Create Credentials → OAuth 2.0 Client ID**
+   - Application type: **Web application**
+   - **Authorized JavaScript origins:**  
+     - `http://localhost:3000` (dev),  
+     - `https://yourdomain.com` (prod)
+   - **Authorized redirect URIs:**  
+     - `http://localhost:3000/api/auth/callback/google` (dev),  
+     - `https://yourdomain.com/api/auth/callback/google` (prod)
+   - Create → copy **Client ID** and **Client Secret**.
+
+4. **Environment variables**
+   - `GOOGLE_CLIENT_ID=...`
+   - `GOOGLE_CLIENT_SECRET=...`
+   - `NEXTAUTH_URL=http://localhost:3000` (or prod URL)
+   - `NEXTAUTH_SECRET=` — generate with `openssl rand -base64 32`
+
+5. **NextAuth Google provider**
+   - In `lib/auth.ts` (or `app/api/auth/[...nextauth]/route.ts`): add **Google** provider with `clientId`, `clientSecret`.
+   - In the provider’s `authorization` (or top-level `scope`), include:
+     - `https://www.googleapis.com/auth/calendar.events` (NextAuth usually adds `openid email profile`; append this).
+   - For server-side Calendar API: in the **jwt** and **session** callbacks, persist `access_token` (and `refresh_token` if you use `access_type: 'offline'` and `prompt: 'consent'` on first sign-in) so API routes can call Google on behalf of the user.
+
+#### Google Calendar API
+
+1. **Enable the API**
+   - Same Google Cloud project → **APIs & Services → Library**
+   - Search **“Google Calendar API”** → **Enable**.
+
+2. **Scopes**
+   - Use the same scope as in OAuth: `https://www.googleapis.com/auth/calendar.events` or `https://www.googleapis.com/auth/calendar`.
+   - No extra credentials; the user’s OAuth **access token** is used.
+
+3. **Getting an access token in the app**
+   - In API routes (e.g. `app/api/calendar/insert/route.ts`): `getServerSession(authOptions)` → from the session, read `access_token`.
+   - If it’s expired: use the `refresh_token` with Google’s OAuth2 client to get a new `access_token` (NextAuth can store refresh tokens if configured with `access_type: 'offline'` and appropriate callbacks).
+
+4. **Calling the Calendar API**
+   - **Insert event:**  
+     `POST https://www.googleapis.com/calendar/v3/calendars/primary/events`  
+     Headers: `Authorization: Bearer <access_token>`, `Content-Type: application/json`.  
+     Body:  
+     `{ "summary": "Event title", "start": { "dateTime": "2025-01-30T14:00:00", "timeZone": "America/Montreal" }, "end": { "dateTime": "2025-01-30T15:00:00", "timeZone": "America/Montreal" } }`  
+     (Use ISO 8601 `dateTime` and `timeZone` for timed events; for all-day, use `"start": { "date": "2025-01-30" }` and `"end": { "date": "2025-01-30" }`.)
+   - **List events:**  
+     `GET https://www.googleapis.com/calendar/v3/calendars/primary/events`
+   - Optional: use the **`googleapis`** npm package (`@googleapis/calendar` or `googleapis`) for a typed client instead of raw `fetch`.
+
+5. **Idempotency and errors**
+   - To avoid double-insert on double-click: disable the “Add to Google Calendar” button after click, or use a unique `id` in the request body.
+   - Handle **401** (token expired) → refresh and retry; **403** (scope or permission) → show a clear message; **429** (rate limit) → back off and retry or show “try again later.”
 
 ---
 
@@ -112,7 +186,8 @@
 
 ### Step 7 — Add to Google Calendar
 
-**Goal:** Button “Add to Google Calendar” → insert events into user’s primary calendar via Google Calendar API; show success/error summary.
+**Goal:** Button “Add to Google Calendar” → insert events into user’s primary calendar via Google Calendar API; show success/error summary.  
+**How-to:** See **§2a. Implementing Google OAuth and Google Calendar API** (enable Calendar API, use session `access_token`, `POST .../calendars/primary/events`, idempotency, error handling).
 
 **Key files:**
 - `app/api/calendar/insert/route.ts` (OAuth from session, Calendar API `events.insert`)

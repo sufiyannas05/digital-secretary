@@ -2,10 +2,14 @@
 
 import Link from "next/link";
 import { Moon, Sun } from "lucide-react";
+import { useSession } from "next-auth/react";
 import { useTheme } from "@/lib/theme-provider";
 import { cn } from "@/lib/utils";
+import { SignInButton } from "@/components/auth/sign-in-button";
+import { SignOutButton } from "@/components/auth/sign-out-button";
 
 export default function SiteHeader() {
+  const { data: session, status } = useSession();
   const { theme, toggle } = useTheme();
 
   return (
@@ -33,17 +37,26 @@ export default function SiteHeader() {
             {theme === "light" ? <Sun className="h-5 w-5" /> : <Moon className="h-5 w-5" />}
           </button>
 
-          {/* Login */}
-          <Link
-            href="/login"
-            className={cn(
-              "btn-ripple hover-lift flex h-10 items-center rounded-lg border border-border bg-muted/60 px-4 text-sm font-medium text-foreground no-underline transition-all duration-200 ease-in-out",
-              "hover:bg-muted hover:-translate-y-0.5 hover:shadow-md",
-              "active:translate-y-0 active:shadow-sm active:bg-accent active:text-accent-foreground"
-            )}
-          >
-            Login
-          </Link>
+          {/* Auth */}
+          {status === "loading" ? (
+            <span className="h-10 w-20 animate-pulse rounded-lg bg-muted/60" aria-hidden />
+          ) : session ? (
+            <div className="flex items-center gap-2">
+              <span className="max-w-[120px] truncate text-sm text-muted-foreground sm:max-w-[180px]">
+                {session.user?.email}
+              </span>
+              <SignOutButton size="sm" />
+            </div>
+          ) : (
+            <SignInButton
+              size="sm"
+              className={cn(
+                "h-10 rounded-lg border-border bg-muted/60",
+                "hover:bg-muted hover:-translate-y-0.5",
+                "active:translate-y-0 active:bg-accent active:text-accent-foreground"
+              )}
+            />
+          )}
         </div>
       </div>
     </header>

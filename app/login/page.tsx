@@ -1,19 +1,23 @@
 import Link from "next/link";
+import { SignInButton } from "@/components/auth/sign-in-button";
 
 export default function LoginPage() {
   return (
     <div className="mx-auto flex w-full max-w-md flex-col items-center justify-center gap-8 px-4 py-16 text-center">
       <h1 className="text-2xl font-semibold text-foreground">Login</h1>
       <p className="text-muted-foreground">
-        Sign in with Google will be available in the next step. For now, use the
-        dashboard without an account.
+        Sign in with Google to sync syllabus events to your calendar. We request
+        the <code className="rounded bg-muted px-1.5 py-0.5 text-sm">calendar.events</code> scope.
       </p>
-      <Link
-        href="/dashboard"
-        className="btn-ripple hover-lift rounded-xl border border-border bg-muted px-6 py-3 text-base font-medium text-foreground no-underline transition-all duration-200 ease-in-out hover:bg-muted/80 hover:-translate-y-0.5 hover:shadow-md active:translate-y-0 active:shadow-sm active:bg-accent active:text-accent-foreground"
-      >
-        Back to dashboard
-      </Link>
+      <div className="flex flex-col gap-4">
+        <SignInButton callbackUrl="/dashboard" className="h-12 px-8" size="lg" />
+        <Link
+          href="/dashboard"
+          className="text-sm text-muted-foreground underline-offset-4 hover:underline"
+        >
+          Back to dashboard
+        </Link>
+      </div>
     </div>
   );
 }
