@@ -20,6 +20,9 @@
 # production
 /build
 
+# uploads (Step 3)
+/uploads
+
 # misc
 .DS_Store
 *.pem
