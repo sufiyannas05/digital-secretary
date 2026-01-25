@@ -7,7 +7,9 @@ import { GoogleGenerativeAI } from "@google/generative-ai";
 import type { SyllabusEvent } from "@/lib/types/events";
 import { repairJson } from "./repair-json";
 
-const MODEL = "gemini-2.0-flash";
+const DEFAULT_MODEL = "gemini-2.5-flash";
+const RETRY_DELAY_MS = 4000;
+const MAX_RETRIES = 2;
 
 const SYSTEM_PROMPT = `You extract calendar-worthy events from course syllabus text. Return ONLY valid JSON, no markdown or code fences.
 
@@ -58,9 +60,10 @@ export async function parseSyllabusWithGemini(syllabusText: string): Promise<Syl
     throw new Error("GEMINI_API_KEY is not set. Add it to .env.local (see .env.example).");
   }
 
+  const modelId = process.env.GEMINI_MODEL?.trim() || DEFAULT_MODEL;
   const genAI = new GoogleGenerativeAI(apiKey);
   const model = genAI.getGenerativeModel({
-    model: MODEL,
+    model: modelId,
     generationConfig: {
       responseMimeType: "application/json",
     },
@@ -68,14 +71,26 @@ export async function parseSyllabusWithGemini(syllabusText: string): Promise<Syl
 
   const prompt = `${SYSTEM_PROMPT}\n\n---\nSyllabus text:\n\n${syllabusText.slice(0, 100_000)}`;
 
-  const result = await model.generateContent(prompt);
-  const response = result.response;
-  const raw = (response as { text?: () => string }).text?.() ?? "";
-  if (!raw || typeof raw !== "string") {
-    return [];
-  }
+  for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
+    try {
+      const result = await model.generateContent(prompt);
+      const response = result.response;
+      const raw = (response as { text?: () => string }).text?.() ?? "";
+      if (!raw || typeof raw !== "string") {
+        return [];
+      }
 
-  const stripped = stripMarkdownJson(raw);
-  const parsed = repairJson(stripped);
-  return ensureEventsArray(parsed);
+      const stripped = stripMarkdownJson(raw);
+      const parsed = repairJson(stripped);
+      return ensureEventsArray(parsed);
+    } catch (err) {
+      const msg = String((err as { message?: string })?.message ?? "");
+      const is429 = msg.includes("429") || msg.includes("Too Many Requests") || msg.includes("quota");
+      if (is429 && attempt < MAX_RETRIES) {
+        await new Promise((r) => setTimeout(r, RETRY_DELAY_MS));
+        continue;
+      }
+      throw err;
+    }
+  }
 }
