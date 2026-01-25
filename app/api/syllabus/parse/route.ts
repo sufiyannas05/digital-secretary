@@ -113,12 +113,15 @@ export async function POST(request: Request) {
       );
     }
 
-    let events = await parseSyllabusWithGemini(text);
-    events = events
+    const parsed = await parseSyllabusWithGemini(text);
+    let events = parsed.events
       .filter((e) => isValidDate(e.date))
       .map((e) => ({ ...e, time: isValidTime(e.time) ? e.time : undefined }));
 
-    return NextResponse.json({ events, extract }, { status: 200 });
+    return NextResponse.json(
+      { events, extract, courseName: parsed.courseName, term: parsed.term },
+      { status: 200 }
+    );
   } catch (err) {
     console.error("[syllabus/parse]", err);
     return NextResponse.json(

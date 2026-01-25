@@ -114,14 +114,16 @@ export async function GET() {
   }
 
   try {
-    const events = await parseSyllabusWithGemini(FIXTURE);
-    const checks = runChecks(events);
+    const result = await parseSyllabusWithGemini(FIXTURE);
+    const checks = runChecks(result.events);
 
     return NextResponse.json({
       fixtureUsed: true,
       inputLength: FIXTURE.length,
-      eventsCount: events.length,
-      events,
+      eventsCount: result.events.length,
+      events: result.events,
+      courseName: result.courseName,
+      term: result.term,
       checks,
       passed: checks.passed,
     });
@@ -153,8 +155,13 @@ export async function POST(request: Request) {
   }
 
   try {
-    const events = await parseSyllabusWithGemini(text);
-    return NextResponse.json({ eventsCount: events.length, events });
+    const result = await parseSyllabusWithGemini(text);
+    return NextResponse.json({
+      eventsCount: result.events.length,
+      events: result.events,
+      courseName: result.courseName,
+      term: result.term,
+    });
   } catch (err) {
     const message = err instanceof Error ? err.message : "parseSyllabusWithGemini failed";
     console.error("[test-gemini-parse]", err);

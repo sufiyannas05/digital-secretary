@@ -2,10 +2,11 @@
 
 import { useRef, useState } from "react";
 import { useSession } from "next-auth/react";
-import { FolderOpen, Loader2, CheckCircle2, ChevronDown, ChevronUp } from "lucide-react";
+import { FolderOpen, Loader2, CheckCircle2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { SignInButton } from "@/components/auth/sign-in-button";
+import type { SyllabusEvent } from "@/lib/types/events";
 
 const MAX_BYTES = 10 * 1024 * 1024; // 10 MB
 
@@ -15,9 +16,34 @@ function isPdfFile(f: File): boolean {
   return type === "application/pdf" || name.endsWith(".pdf");
 }
 
-type ParseResult = { text: string; method: string; pages: number; cached: boolean };
+type ParseResult = {
+  events: SyllabusEvent[];
+  extract: { method: string; pages: number; cached: boolean };
+};
 
-export default function AddOutlineBlock() {
+function formatEventDate(e: SyllabusEvent): string {
+  const [y, m, d] = e.date.split("-").map(Number);
+  const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const mStr = months[m - 1];
+  if (e.time) {
+    const [hh, mm] = e.time.split(":").map(Number);
+    const h = hh % 12 || 12;
+    const ampm = hh < 12 ? "AM" : "PM";
+    return `${mStr} ${d}, ${y} at ${h}:${String(mm).padStart(2, "0")} ${ampm}`;
+  }
+  return `${mStr} ${d}, ${y}`;
+}
+
+type AddOutlineBlockProps = {
+  onParseSuccess?: (data: {
+    events: SyllabusEvent[];
+    extract: { method: string; pages: number; cached: boolean };
+    courseName: string | null;
+    term: string | null;
+  } | null) => void;
+};
+
+export default function AddOutlineBlock({ onParseSuccess }: AddOutlineBlockProps) {
   const { data: session, status } = useSession();
   const inputRef = useRef<HTMLInputElement>(null);
   const [isDragging, setIsDragging] = useState(false);
@@ -25,7 +51,6 @@ export default function AddOutlineBlock() {
   const [error, setError] = useState<string | null>(null);
   const [uploadedFile, setUploadedFile] = useState<{ id: string; name: string } | null>(null);
   const [parseResult, setParseResult] = useState<ParseResult | null>(null);
-  const [showFullText, setShowFullText] = useState(false);
 
   async function handleFile(f: File) {
     setError(null);
@@ -62,7 +87,13 @@ export default function AddOutlineBlock() {
         credentials: "include",
         body: JSON.stringify({ fileId: id }),
       });
-      const parseData = (await parseRes.json().catch(() => ({}))) as { text?: string; method?: string; pages?: number; cached?: boolean; error?: string };
+      const parseData = (await parseRes.json().catch(() => ({}))) as {
+        events?: SyllabusEvent[];
+        extract?: { method?: string; pages?: number; cached?: boolean };
+        courseName?: string | null;
+        term?: string | null;
+        error?: string;
+      };
 
       if (!parseRes.ok) {
         if (parseRes.status === 401) {
@@ -78,12 +109,16 @@ export default function AddOutlineBlock() {
         return;
       }
 
-      setParseResult({
-        text: parseData.text ?? "",
-        method: parseData.method ?? "unknown",
-        pages: parseData.pages ?? 0,
-        cached: parseData.cached ?? false,
-      });
+      const events = parseData.events ?? [];
+      const extract = {
+        method: parseData.extract?.method ?? "unknown",
+        pages: parseData.extract?.pages ?? 0,
+        cached: parseData.extract?.cached ?? false,
+      };
+      const courseName = parseData.courseName ?? null;
+      const term = parseData.term ?? null;
+      setParseResult({ events, extract });
+      onParseSuccess?.({ events, extract, courseName, term });
     } catch {
       setError("Something went wrong. Please try again.");
     } finally {
@@ -103,7 +138,13 @@ export default function AddOutlineBlock() {
         credentials: "include",
         body: JSON.stringify({ fileId: uploadedFile.id }),
       });
-      const parseData = (await parseRes.json().catch(() => ({}))) as { text?: string; method?: string; pages?: number; cached?: boolean; error?: string };
+      const parseData = (await parseRes.json().catch(() => ({}))) as {
+        events?: SyllabusEvent[];
+        extract?: { method?: string; pages?: number; cached?: boolean };
+        courseName?: string | null;
+        term?: string | null;
+        error?: string;
+      };
 
       if (!parseRes.ok) {
         if (parseRes.status === 401) setError("You must be signed in to parse a syllabus.");
@@ -114,12 +155,17 @@ export default function AddOutlineBlock() {
         else setError(parseData.error ?? "Parsing failed. Please try again.");
         return;
       }
-      setParseResult({
-        text: parseData.text ?? "",
-        method: parseData.method ?? "unknown",
-        pages: parseData.pages ?? 0,
-        cached: parseData.cached ?? false,
-      });
+
+      const events = parseData.events ?? [];
+      const extract = {
+        method: parseData.extract?.method ?? "unknown",
+        pages: parseData.extract?.pages ?? 0,
+        cached: parseData.extract?.cached ?? false,
+      };
+      const courseName = parseData.courseName ?? null;
+      const term = parseData.term ?? null;
+      setParseResult({ events, extract });
+      onParseSuccess?.({ events, extract, courseName, term });
       setError(null);
     } catch {
       setError("Something went wrong. Please try again.");
@@ -155,7 +201,7 @@ export default function AddOutlineBlock() {
     setUploadedFile(null);
     setParseResult(null);
     setError(null);
-    setShowFullText(false);
+    onParseSuccess?.(null);
   }
 
   // ---- Unauthenticated: sign-in prompt
@@ -203,7 +249,7 @@ export default function AddOutlineBlock() {
               <div>
                 <p className="font-medium text-foreground">Parsed: {uploadedFile?.name ?? "syllabus.pdf"}</p>
                 <p className="text-sm text-muted-foreground">
-                  {parseResult.pages} page{parseResult.pages !== 1 ? "s" : ""} · {parseResult.method} · cached: {parseResult.cached ? "yes" : "no"}
+                  {parseResult.events.length} event{parseResult.events.length !== 1 ? "s" : ""} found · {parseResult.extract.pages} page{parseResult.extract.pages !== 1 ? "s" : ""} · {parseResult.extract.method} · cached: {parseResult.extract.cached ? "yes" : "no"}
                 </p>
               </div>
             </div>
@@ -211,22 +257,18 @@ export default function AddOutlineBlock() {
               Upload another
             </Button>
           </div>
-          <div className="rounded-lg border border-border bg-background/80 p-3 text-sm">
-            <p className="mb-2 font-medium text-foreground">Extracted text</p>
-            <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-words font-sans text-muted-foreground">
-              {showFullText ? parseResult.text : parseResult.text.slice(0, 400)}
-              {parseResult.text.length > 400 && !showFullText && "…"}
-            </pre>
-            {parseResult.text.length > 400 && (
-              <button
-                type="button"
-                onClick={() => setShowFullText((v) => !v)}
-                className="mt-2 flex items-center gap-1 text-xs text-primary hover:underline"
-              >
-                {showFullText ? <>Show less <ChevronUp className="h-3 w-3" /></> : <>Show more <ChevronDown className="h-3 w-3" /></>}
-              </button>
-            )}
-          </div>
+          {parseResult.events.length > 0 && (
+            <div className="rounded-lg border border-border bg-background/80 p-3 text-sm">
+              <p className="mb-2 font-medium text-foreground">Parsed events</p>
+              <ul className="max-h-48 list-inside list-disc overflow-auto text-muted-foreground">
+                {parseResult.events.map((e) => (
+                  <li key={`${e.title}-${e.date}-${e.time ?? ""}`}>
+                    <span className="font-medium text-foreground">{e.title}</span> — {formatEventDate(e)}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
         </div>
       ) : uploadedFile && error ? (
         <div className="flex flex-col gap-3 rounded-2xl border-2 border-amber-500/40 bg-amber-500/5 p-4">
