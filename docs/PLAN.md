@@ -19,7 +19,7 @@
 
 ---
 
-## 2. Per-step details
+## 2. Per-step detailsss
 
 ### Step 1 — Project setup + UI foundation ✅
 
