@@ -1,39 +1,130 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { FolderOpen, Loader2, CheckCircle2 } from "lucide-react";
+import { useSession } from "next-auth/react";
+import { FolderOpen, Loader2, CheckCircle2, ChevronDown, ChevronUp } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
+import { SignInButton } from "@/components/auth/sign-in-button";
+
+const MAX_BYTES = 10 * 1024 * 1024; // 10 MB
+
+function isPdfFile(f: File): boolean {
+  const name = (f.name || "").toLowerCase();
+  const type = (f.type || "").toLowerCase();
+  return type === "application/pdf" || name.endsWith(".pdf");
+}
+
+type ParseResult = { text: string; method: string; pages: number; cached: boolean };
 
 export default function AddOutlineBlock() {
+  const { data: session, status } = useSession();
   const inputRef = useRef<HTMLInputElement>(null);
-  const [clicked, setClicked] = useState(false);
+  const [isDragging, setIsDragging] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [uploadedFile, setUploadedFile] = useState<{ id: string; name: string } | null>(null);
+  const [parseResult, setParseResult] = useState<ParseResult | null>(null);
+  const [showFullText, setShowFullText] = useState(false);
 
   async function handleFile(f: File) {
     setError(null);
+    setParseResult(null);
+
+    if (!isPdfFile(f)) {
+      setError("Only PDF files are allowed.");
+      return;
+    }
+    if (f.size > MAX_BYTES) {
+      setError("File too large. Maximum size is 10 MB.");
+      return;
+    }
+
     setLoading(true);
     try {
       const formData = new FormData();
       formData.append("file", f);
-      const res = await fetch("/api/syllabus/upload", {
-        method: "POST",
-        body: formData,
-      });
-      const data = (await res.json().catch(() => ({}))) as { id?: string; name?: string; error?: string };
+      const uploadRes = await fetch("/api/syllabus/upload", { method: "POST", body: formData });
+      const uploadData = (await uploadRes.json().catch(() => ({}))) as { id?: string; name?: string; error?: string };
 
-      if (!res.ok) {
-        setError(data.error ?? "Upload failed.");
+      if (!uploadRes.ok) {
+        setError(uploadData.error ?? "Upload failed.");
         return;
       }
-      setUploadedFile({ id: data.id ?? "", name: data.name ?? f.name });
+
+      const id = uploadData.id ?? "";
+      const name = uploadData.name ?? f.name;
+      setUploadedFile({ id, name });
+
+      const parseRes = await fetch("/api/syllabus/parse", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ fileId: id }),
+      });
+      const parseData = (await parseRes.json().catch(() => ({}))) as { text?: string; method?: string; pages?: number; cached?: boolean; error?: string };
+
+      if (!parseRes.ok) {
+        if (parseRes.status === 401) {
+          setError("You must be signed in to parse a syllabus.");
+        } else if (parseRes.status === 429) {
+          const retry = parseRes.headers.get("Retry-After");
+          setError("Too many parse requests. Try again later." + (retry ? ` Retry after ${retry} seconds.` : ""));
+        } else if (parseRes.status === 404) {
+          setError("File not found.");
+        } else {
+          setError(parseData.error ?? "Parsing failed. Please try again.");
+        }
+        return;
+      }
+
+      setParseResult({
+        text: parseData.text ?? "",
+        method: parseData.method ?? "unknown",
+        pages: parseData.pages ?? 0,
+        cached: parseData.cached ?? false,
+      });
     } catch {
-      setError("Upload failed. Please try again.");
+      setError("Something went wrong. Please try again.");
     } finally {
       setLoading(false);
       if (inputRef.current) inputRef.current.value = "";
+    }
+  }
+
+  async function handleParseRetry() {
+    if (!uploadedFile) return;
+    setError(null);
+    setLoading(true);
+    try {
+      const parseRes = await fetch("/api/syllabus/parse", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ fileId: uploadedFile.id }),
+      });
+      const parseData = (await parseRes.json().catch(() => ({}))) as { text?: string; method?: string; pages?: number; cached?: boolean; error?: string };
+
+      if (!parseRes.ok) {
+        if (parseRes.status === 401) setError("You must be signed in to parse a syllabus.");
+        else if (parseRes.status === 429) {
+          const retry = parseRes.headers.get("Retry-After");
+          setError("Too many parse requests. Try again later." + (retry ? ` Retry after ${retry} seconds.` : ""));
+        } else if (parseRes.status === 404) setError("File not found.");
+        else setError(parseData.error ?? "Parsing failed. Please try again.");
+        return;
+      }
+      setParseResult({
+        text: parseData.text ?? "",
+        method: parseData.method ?? "unknown",
+        pages: parseData.pages ?? 0,
+        cached: parseData.cached ?? false,
+      });
+      setError(null);
+    } catch {
+      setError("Something went wrong. Please try again.");
+    } finally {
+      setLoading(false);
     }
   }
 
@@ -43,69 +134,148 @@ export default function AddOutlineBlock() {
     e.target.value = "";
   }
 
-  function handleUploadAnother() {
-    setUploadedFile(null);
-    setError(null);
+  function handleDrop(e: React.DragEvent) {
+    e.preventDefault();
+    setIsDragging(false);
+    const f = e.dataTransfer.files?.[0];
+    if (f) handleFile(f);
   }
 
+  function handleDragOver(e: React.DragEvent) {
+    e.preventDefault();
+    setIsDragging(true);
+  }
+
+  function handleDragLeave(e: React.DragEvent) {
+    e.preventDefault();
+    setIsDragging(false);
+  }
+
+  function handleUploadAnother() {
+    setUploadedFile(null);
+    setParseResult(null);
+    setError(null);
+    setShowFullText(false);
+  }
+
+  // ---- Unauthenticated: sign-in prompt
+  if (status === "unauthenticated") {
+    return (
+      <div className="w-full">
+        <p className="mb-2 text-sm font-medium text-muted-foreground">Add an outline</p>
+        <div className="flex flex-col items-center justify-center gap-4 rounded-2xl border-2 border-dashed border-border bg-muted/30 py-12">
+          <p className="text-center text-muted-foreground">Sign in to upload and parse syllabi.</p>
+          <SignInButton callbackUrl="/dashboard" size="sm" />
+        </div>
+      </div>
+    );
+  }
+
+  // ---- Loading session
+  if (status === "loading") {
+    return (
+      <div className="w-full">
+        <p className="mb-2 text-sm font-medium text-muted-foreground">Add an outline</p>
+        <div className="flex flex-col items-center justify-center gap-3 rounded-2xl border-2 border-dashed border-border bg-muted/30 py-12">
+          <Loader2 className="h-10 w-10 animate-spin text-muted-foreground" aria-hidden />
+          <span className="text-sm text-muted-foreground">Loading…</span>
+        </div>
+      </div>
+    );
+  }
+
+  // ---- Authenticated: full block
   return (
     <div className="w-full">
-      <p className="mb-2 text-sm font-medium text-muted-foreground">
-        Add an outline
-      </p>
+      <p className="mb-2 text-sm font-medium text-muted-foreground">Add an outline</p>
 
-      {error && (
-        <div
-          role="alert"
-          className="mb-3 rounded-lg border border-destructive/50 bg-destructive/10 px-4 py-2 text-sm text-destructive"
-        >
+      {error && !uploadedFile && (
+        <div role="alert" className="mb-3 rounded-lg border border-destructive/50 bg-destructive/10 px-4 py-2 text-sm text-destructive">
           {error}
         </div>
       )}
 
-      {uploadedFile ? (
-        <div className="flex flex-col items-center justify-center gap-3 rounded-2xl border-2 border-green-500/40 bg-green-500/5 py-10">
-          <CheckCircle2 className="h-12 w-12 text-green-600 dark:text-green-400" aria-hidden />
-          <p className="text-center font-medium text-foreground">
-            File received: <span className="break-all">{uploadedFile.name}</span>
-          </p>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={handleUploadAnother}
-          >
-            Upload another
-          </Button>
+      {parseResult ? (
+        <div className="flex flex-col gap-4 rounded-2xl border-2 border-green-500/40 bg-green-500/5 p-4 sm:p-6">
+          <div className="flex flex-col items-center gap-2 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-center gap-2">
+              <CheckCircle2 className="h-10 w-10 text-green-600 dark:text-green-400" aria-hidden />
+              <div>
+                <p className="font-medium text-foreground">Parsed: {uploadedFile?.name ?? "syllabus.pdf"}</p>
+                <p className="text-sm text-muted-foreground">
+                  {parseResult.pages} page{parseResult.pages !== 1 ? "s" : ""} · {parseResult.method} · cached: {parseResult.cached ? "yes" : "no"}
+                </p>
+              </div>
+            </div>
+            <Button type="button" variant="outline" size="sm" onClick={handleUploadAnother}>
+              Upload another
+            </Button>
+          </div>
+          <div className="rounded-lg border border-border bg-background/80 p-3 text-sm">
+            <p className="mb-2 font-medium text-foreground">Extracted text</p>
+            <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-words font-sans text-muted-foreground">
+              {showFullText ? parseResult.text : parseResult.text.slice(0, 400)}
+              {parseResult.text.length > 400 && !showFullText && "…"}
+            </pre>
+            {parseResult.text.length > 400 && (
+              <button
+                type="button"
+                onClick={() => setShowFullText((v) => !v)}
+                className="mt-2 flex items-center gap-1 text-xs text-primary hover:underline"
+              >
+                {showFullText ? <>Show less <ChevronUp className="h-3 w-3" /></> : <>Show more <ChevronDown className="h-3 w-3" /></>}
+              </button>
+            )}
+          </div>
+        </div>
+      ) : uploadedFile && error ? (
+        <div className="flex flex-col gap-3 rounded-2xl border-2 border-amber-500/40 bg-amber-500/5 p-4">
+          <p className="font-medium text-foreground">File received: {uploadedFile.name}</p>
+          <p className="text-sm text-destructive">{error}</p>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button type="button" variant="outline" size="sm" onClick={handleParseRetry} disabled={loading}>
+              {loading ? "Trying again…" : "Try again"}
+            </Button>
+            <Button type="button" variant="outline" size="sm" onClick={handleUploadAnother} disabled={loading}>
+              Upload another
+            </Button>
+          </div>
         </div>
       ) : (
-        <>
+        <div
+          onDrop={handleDrop}
+          onDragOver={handleDragOver}
+          onDragLeave={handleDragLeave}
+          className={cn(
+            "rounded-2xl border-2 border-dashed transition-colors",
+            isDragging && "border-accent bg-accent/10"
+          )}
+        >
           <button
             type="button"
             disabled={loading}
-            onClick={() => {
-              setClicked(true);
-              inputRef.current?.click();
-              setTimeout(() => setClicked(false), 200);
-            }}
+            onClick={() => inputRef.current?.click()}
             className={cn(
-              "hover-lift flex w-full flex-col items-center justify-center gap-3 rounded-2xl border-2 border-dashed border-border bg-muted/40 py-12 text-muted-foreground transition-colors",
+              "hover-lift flex w-full flex-col items-center justify-center gap-3 py-12 text-muted-foreground transition-colors",
               "hover:border-accent hover:bg-muted/60 hover:text-foreground",
               "focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 focus:ring-offset-background",
               "disabled:pointer-events-none disabled:opacity-70",
-              clicked && "border-accent bg-accent/10 text-accent"
+              isDragging && "border-accent bg-accent/10 text-accent"
             )}
             aria-label="Attach a PDF syllabus"
           >
             {loading ? (
               <>
                 <Loader2 className="h-12 w-12 animate-spin" aria-hidden />
-                <span className="text-base font-medium">Uploading…</span>
+                <span className="text-base font-medium">
+                  {uploadedFile ? "Parsing…" : "Uploading…"}
+                </span>
               </>
             ) : (
               <>
                 <FolderOpen className="h-12 w-12" aria-hidden />
-                <span className="text-base font-medium">Attach a File (PDF only)</span>
+                <span className="text-base font-medium">Attach a file or drag and drop</span>
+                <span className="text-sm">PDF only, max 10 MB</span>
               </>
             )}
           </button>
@@ -116,8 +286,9 @@ export default function AddOutlineBlock() {
             className="sr-only"
             onChange={handleSelect}
             disabled={loading}
+            aria-label="Choose PDF file"
           />
-        </>
+        </div>
       )}
     </div>
   );
