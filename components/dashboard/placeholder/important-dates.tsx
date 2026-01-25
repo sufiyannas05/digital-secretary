@@ -1,6 +1,7 @@
 "use client";
 
-import { Calendar, Download } from "lucide-react";
+import { useState } from "react";
+import { Calendar, Check, Download, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { SyllabusEvent } from "@/lib/types/events";
 
@@ -50,22 +51,49 @@ function downloadIcs(events: SyllabusEvent[]) {
   URL.revokeObjectURL(url);
 }
 
-function openCalendarApp(events: SyllabusEvent[]) {
-  const ics = buildIcsFromEvents(events);
-  const blob = new Blob([ics], { type: "text/calendar;charset=utf-8" });
-  const url = URL.createObjectURL(blob);
-  window.open(url, "_blank");
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
-
 type ImportantDatesProps = { events: SyllabusEvent[] | null };
 
 export default function ImportantDates({ events }: ImportantDatesProps) {
+  const [calendarLoading, setCalendarLoading] = useState(false);
+  const [calendarSent, setCalendarSent] = useState<number | null>(null);
+  const [calendarError, setCalendarError] = useState<string | null>(null);
+
   const isEmpty = !events || events.length === 0;
   const emptyMessage =
     events === null
       ? "Upload and parse a syllabus to see important dates."
       : "No dated events found in the syllabus.";
+
+  async function sendToGoogleCalendar() {
+    if (!events || events.length === 0 || calendarLoading || calendarSent !== null) return;
+    setCalendarLoading(true);
+    setCalendarError(null);
+    try {
+      const res = await fetch("/api/calendar/insert", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ events }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        error?: string;
+        created?: number;
+        failed?: number;
+        errors?: string[];
+      };
+      if (!res.ok) {
+        setCalendarError(data.error || `Request failed (${res.status})`);
+        return;
+      }
+      setCalendarSent(data.created ?? 0);
+      if (data.failed && data.failed > 0 && data.errors?.length) {
+        setCalendarError(`${data.failed} failed: ${data.errors.slice(0, 2).join("; ")}`);
+      }
+    } catch (e) {
+      setCalendarError(e instanceof Error ? e.message : "Failed to sync to Google Calendar.");
+    } finally {
+      setCalendarLoading(false);
+    }
+  }
 
   return (
     <div className="flex flex-col gap-4">
@@ -102,14 +130,35 @@ export default function ImportantDates({ events }: ImportantDatesProps) {
           type="button"
           variant="outline"
           className="flex-1 h-12 gap-2"
-          onClick={() => openCalendarApp(events ?? [])}
-          disabled={isEmpty}
-          title={isEmpty ? "Parse a syllabus to export events" : undefined}
+          onClick={sendToGoogleCalendar}
+          disabled={isEmpty || calendarLoading || calendarSent !== null}
+          title={
+            isEmpty
+              ? "Parse a syllabus to export events"
+              : calendarSent !== null
+                ? "Events synced to Google Calendar"
+                : undefined
+          }
         >
-          <Calendar className="h-4 w-4" aria-hidden />
-          Send events to calendar
+          {calendarLoading ? (
+            <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+          ) : calendarSent !== null ? (
+            <Check className="h-4 w-4 text-green-600" aria-hidden />
+          ) : (
+            <Calendar className="h-4 w-4" aria-hidden />
+          )}
+          {calendarLoading
+            ? "Sending…"
+            : calendarSent !== null
+              ? `Synced ${calendarSent} to Google Calendar`
+              : "Send events to calendar"}
         </Button>
       </div>
+      {calendarError && (
+        <p className="text-sm text-destructive" role="alert">
+          {calendarError}
+        </p>
+      )}
     </div>
   );
 }
