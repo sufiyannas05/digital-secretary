@@ -1,34 +1,50 @@
-import Link from "next/link";
+"use client";
 
-const navLinks = [
-  { href: "/dashboard", label: "Dashboard" },
-  { href: "#how-it-works", label: "How it works" },
-];
+import Link from "next/link";
+import { Moon, Sun } from "lucide-react";
+import { useTheme } from "@/lib/theme-provider";
+import { cn } from "@/lib/utils";
 
 export default function SiteHeader() {
+  const { theme, toggle } = useTheme();
+
   return (
-    <header className="border-b border-border/60 bg-background/80 backdrop-blur">
-      <div className="mx-auto flex h-16 w-full max-w-6xl items-center justify-between px-6">
-        <Link href="/" className="text-lg font-semibold">
-          SyllabusSync AI
+    <header className="sticky top-0 z-50 w-full border-b border-border bg-card/95 backdrop-blur supports-[backdrop-filter]:bg-card/80">
+      <div className="mx-auto flex h-16 w-full max-w-6xl items-center justify-between px-4 sm:px-6">
+        <Link
+          href="/"
+          className="hover-lift text-lg font-semibold text-foreground no-underline"
+        >
+          SyllabusSync
         </Link>
-        <nav className="flex items-center gap-4 text-sm text-muted-foreground">
-          {navLinks.map((link) => (
-            <Link
-              key={link.href}
-              href={link.href}
-              className="transition-colors hover:text-foreground"
-            >
-              {link.label}
-            </Link>
-          ))}
-          <Link
-            href="/dashboard"
-            className="rounded-md border border-border px-3 py-1.5 text-sm font-medium text-foreground transition hover:bg-accent"
+
+        <div className="flex items-center gap-2 sm:gap-3">
+          {/* Light / Dark toggle */}
+          <button
+            type="button"
+            onClick={toggle}
+            aria-label={theme === "light" ? "Switch to dark mode" : "Switch to light mode"}
+            className={cn(
+              "hover-lift flex h-10 w-10 items-center justify-center rounded-lg border border-border bg-muted/60 text-muted-foreground transition-colors",
+              "hover:bg-muted hover:text-foreground",
+              "active:bg-accent active:text-accent-foreground"
+            )}
           >
-            Sign in
+            {theme === "light" ? <Sun className="h-5 w-5" /> : <Moon className="h-5 w-5" />}
+          </button>
+
+          {/* Login */}
+          <Link
+            href="/login"
+            className={cn(
+              "hover-lift flex h-10 items-center rounded-lg border border-border bg-muted/60 px-4 text-sm font-medium text-foreground no-underline transition-colors",
+              "hover:bg-muted",
+              "active:bg-accent active:text-accent-foreground"
+            )}
+          >
+            Login
           </Link>
-        </nav>
+        </div>
       </div>
     </header>
   );
