@@ -1,47 +1,33 @@
 "use client";
 
-import { Calendar, Download } from "lucide-react";
+import { useState } from "react";
+import { Calendar, Check, Download, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import type { SyllabusEvent } from "@/lib/types/events";
 
-const PLACEHOLDER_DATES = [
-  { label: "Midterm", date: "Mar 15" },
-  { label: "Assignment 1 due", date: "Feb 10" },
-  { label: "Lab 3", date: "Feb 22" },
-  { label: "Final exam", date: "Apr 20" },
-];
-
-const MONTHS: Record<string, number> = {
-  Jan: 1, Feb: 2, Mar: 3, Apr: 4, May: 5, Jun: 6,
-  Jul: 7, Aug: 8, Sep: 9, Oct: 10, Nov: 11, Dec: 12,
-};
-
-function parseDate(s: string, year: number): Date | null {
-  const parts = s.trim().split(/\s+/);
-  if (parts.length !== 2) return null;
-  const [monthStr, dayStr] = parts;
-  const month = MONTHS[monthStr];
-  const day = parseInt(dayStr, 10);
-  if (!month || isNaN(day) || day < 1 || day > 31) return null;
-  return new Date(year, month - 1, day);
+function formatEventDate(e: SyllabusEvent): string {
+  const [y, m, d] = e.date.split("-").map(Number);
+  const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const mStr = months[m - 1];
+  if (e.time) {
+    const [hh, mm] = e.time.split(":").map(Number);
+    const h = hh % 12 || 12;
+    const ampm = hh < 12 ? "AM" : "PM";
+    return `${mStr} ${d}, ${y} at ${h}:${String(mm).padStart(2, "0")} ${ampm}`;
+  }
+  return `${mStr} ${d}, ${y}`;
 }
 
-function formatIcsDate(d: Date): string {
-  return d.toISOString().slice(0, 10).replace(/-/g, "");
-}
-
-function buildIcs(events: { label: string; date: string }[], year: number): string {
+function buildIcsFromEvents(events: SyllabusEvent[]): string {
   const vevents = events
     .map((e) => {
-      const start = parseDate(e.date, year);
-      if (!start) return null;
-      const end = new Date(start);
-      end.setDate(end.getDate() + 1);
-      const startStr = formatIcsDate(start);
-      const endStr = formatIcsDate(end);
-      const summary = e.label.replace(/\r?\n/g, "\\n").replace(/[,;\\]/g, "\\$&");
+      const [y, m, d] = e.date.split("-").map(Number);
+      const startStr = `${y}${String(m).padStart(2, "0")}${String(d).padStart(2, "0")}`;
+      const end = new Date(y, m - 1, d + 1);
+      const endStr = `${end.getFullYear()}${String(end.getMonth() + 1).padStart(2, "0")}${String(end.getDate()).padStart(2, "0")}`;
+      const summary = e.title.replace(/\r?\n/g, "\\n").replace(/[,;\\]/g, "\\$&");
       return `BEGIN:VEVENT\nDTSTART;VALUE=DATE:${startStr}\nDTEND;VALUE=DATE:${endStr}\nSUMMARY:${summary}\nEND:VEVENT`;
     })
-    .filter((s): s is string => s !== null)
     .join("\n");
 
   return [
@@ -54,9 +40,8 @@ function buildIcs(events: { label: string; date: string }[], year: number): stri
   ].join("\n");
 }
 
-function downloadIcs(events: { label: string; date: string }[]) {
-  const year = new Date().getFullYear();
-  const ics = buildIcs(events, year);
+function downloadIcs(events: SyllabusEvent[]) {
+  const ics = buildIcsFromEvents(events);
   const blob = new Blob([ics], { type: "text/calendar;charset=utf-8" });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
@@ -66,36 +51,77 @@ function downloadIcs(events: { label: string; date: string }[]) {
   URL.revokeObjectURL(url);
 }
 
-function openCalendarApp(events: { label: string; date: string }[]) {
-  const year = new Date().getFullYear();
-  const ics = buildIcs(events, year);
-  const blob = new Blob([ics], { type: "text/calendar;charset=utf-8" });
-  const url = URL.createObjectURL(blob);
-  window.open(url, "_blank");
-  // Clean up after a delay to allow the browser to process the file
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
+type ImportantDatesProps = { events: SyllabusEvent[] | null };
 
-export default function ImportantDates() {
+export default function ImportantDates({ events }: ImportantDatesProps) {
+  const [calendarLoading, setCalendarLoading] = useState(false);
+  const [calendarSent, setCalendarSent] = useState<number | null>(null);
+  const [calendarError, setCalendarError] = useState<string | null>(null);
+
+  const isEmpty = !events || events.length === 0;
+  const emptyMessage =
+    events === null
+      ? "Upload and parse a syllabus to see important dates."
+      : "No dated events found in the syllabus.";
+
+  async function sendToGoogleCalendar() {
+    if (!events || events.length === 0 || calendarLoading || calendarSent !== null) return;
+    setCalendarLoading(true);
+    setCalendarError(null);
+    try {
+      const res = await fetch("/api/calendar/insert", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ events }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        error?: string;
+        created?: number;
+        failed?: number;
+        errors?: string[];
+      };
+      if (!res.ok) {
+        setCalendarError(data.error || `Request failed (${res.status})`);
+        return;
+      }
+      setCalendarSent(data.created ?? 0);
+      if (data.failed && data.failed > 0 && data.errors?.length) {
+        setCalendarError(`${data.failed} failed: ${data.errors.slice(0, 2).join("; ")}`);
+      }
+    } catch (e) {
+      setCalendarError(e instanceof Error ? e.message : "Failed to sync to Google Calendar.");
+    } finally {
+      setCalendarLoading(false);
+    }
+  }
+
   return (
     <div className="flex flex-col gap-4">
-      <ul className="space-y-3">
-        {PLACEHOLDER_DATES.map((d) => (
-          <li
-            key={d.label}
-            className="hover-lift flex items-center justify-between rounded-xl border border-border bg-card px-4 py-3"
-          >
-            <span className="font-medium text-foreground">{d.label}</span>
-            <span className="text-muted-foreground">{d.date}</span>
-          </li>
-        ))}
-      </ul>
+      {isEmpty ? (
+        <p className="rounded-xl border border-border bg-muted/30 px-4 py-8 text-center text-muted-foreground">
+          {emptyMessage}
+        </p>
+      ) : (
+        <ul className="space-y-3">
+          {events!.map((e) => (
+            <li
+              key={`${e.title}-${e.date}-${e.time ?? ""}`}
+              className="hover-lift flex items-center justify-between rounded-xl border border-border bg-card px-4 py-3"
+            >
+              <span className="font-medium text-foreground">{e.title}</span>
+              <span className="text-muted-foreground">{formatEventDate(e)}</span>
+            </li>
+          ))}
+        </ul>
+      )}
       <div className="flex gap-3">
         <Button
           type="button"
           variant="outline"
           className="flex-1 h-12 gap-2"
-          onClick={() => downloadIcs(PLACEHOLDER_DATES)}
+          onClick={() => downloadIcs(events ?? [])}
+          disabled={isEmpty}
+          title={isEmpty ? "Parse a syllabus to export events" : undefined}
         >
           <Download className="h-4 w-4" aria-hidden />
           Download ICS file
@@ -104,12 +130,35 @@ export default function ImportantDates() {
           type="button"
           variant="outline"
           className="flex-1 h-12 gap-2"
-          onClick={() => openCalendarApp(PLACEHOLDER_DATES)}
+          onClick={sendToGoogleCalendar}
+          disabled={isEmpty || calendarLoading || calendarSent !== null}
+          title={
+            isEmpty
+              ? "Parse a syllabus to export events"
+              : calendarSent !== null
+                ? "Events synced to Google Calendar"
+                : undefined
+          }
         >
-          <Calendar className="h-4 w-4" aria-hidden />
-          Send events to calendar
+          {calendarLoading ? (
+            <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+          ) : calendarSent !== null ? (
+            <Check className="h-4 w-4 text-green-600" aria-hidden />
+          ) : (
+            <Calendar className="h-4 w-4" aria-hidden />
+          )}
+          {calendarLoading
+            ? "Sending…"
+            : calendarSent !== null
+              ? `Synced ${calendarSent} to Google Calendar`
+              : "Send events to calendar"}
         </Button>
       </div>
+      {calendarError && (
+        <p className="text-sm text-destructive" role="alert">
+          {calendarError}
+        </p>
+      )}
     </div>
   );
 }

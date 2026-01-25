@@ -7,6 +7,8 @@ import { authOptions } from "@/lib/auth";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { getCachedExtract, setCachedExtract } from "@/lib/cache";
 import { extractTextFromPdf } from "@/lib/pdf";
+import { parseSyllabusWithGemini } from "@/lib/gemini/parse-syllabus";
+import { isValidDate, isValidTime } from "@/validators/events";
 
 const UPLOAD_DIR = "uploads/syllabus";
 
@@ -58,66 +60,66 @@ export async function POST(request: Request) {
       );
     }
 
-    if (body.text != null && typeof body.text === "string") {
-      return NextResponse.json(
-        {
-          text: body.text.trim(),
-          method: "bypass",
-          pages: 0,
-          cached: false,
-        },
-        { status: 200 }
-      );
-    }
+    let text: string;
+    let extract: { method: string; pages: number; cached: boolean };
 
-    const fileId = body.fileId;
-    if (!isSafeFileId(fileId)) {
+    if (body.text != null && typeof body.text === "string") {
+      const t = body.text.trim();
+      if (!t) {
+        return NextResponse.json({ error: "Empty text." }, { status: 400 });
+      }
+      text = t;
+      extract = { method: "bypass", pages: 0, cached: false };
+    } else if (isSafeFileId(body.fileId)) {
+      const fileId = body.fileId.trim();
+      const root = process.cwd();
+      const filepath = path.join(root, UPLOAD_DIR, `${fileId}.pdf`);
+
+      let buffer: Buffer;
+      try {
+        buffer = await readFile(filepath);
+      } catch (err) {
+        const code = (err as NodeJS.ErrnoException)?.code;
+        if (code === "ENOENT") {
+          return NextResponse.json({ error: "File not found." }, { status: 404 });
+        }
+        throw err;
+      }
+
+      const maxBytes = getMaxBytes();
+      if (buffer.length > maxBytes) {
+        const maxMb = Math.round(maxBytes / (1024 * 1024));
+        return NextResponse.json(
+          { error: `File too large to parse. Maximum size is ${maxMb} MB.` },
+          { status: 400 }
+        );
+      }
+
+      const hash = createHash("sha256").update(buffer).digest("hex");
+      const cached = await getCachedExtract(hash);
+      if (cached) {
+        text = cached.text;
+        extract = { method: cached.method, pages: cached.pages, cached: true };
+      } else {
+        const result = await extractTextFromPdf(buffer);
+        await setCachedExtract(hash, result);
+        text = result.text;
+        extract = { method: result.method, pages: result.pages, cached: false };
+      }
+    } else {
       return NextResponse.json(
         { error: "Missing or invalid fileId." },
         { status: 400 }
       );
     }
 
-    const root = process.cwd();
-    const filepath = path.join(root, UPLOAD_DIR, `${fileId.trim()}.pdf`);
-
-    let buffer: Buffer;
-    try {
-      buffer = await readFile(filepath);
-    } catch (err) {
-      const code = (err as NodeJS.ErrnoException)?.code;
-      if (code === "ENOENT") {
-        return NextResponse.json(
-          { error: "File not found." },
-          { status: 404 }
-        );
-      }
-      throw err;
-    }
-
-    const maxBytes = getMaxBytes();
-    if (buffer.length > maxBytes) {
-      const maxMb = Math.round(maxBytes / (1024 * 1024));
-      return NextResponse.json(
-        { error: `File too large to parse. Maximum size is ${maxMb} MB.` },
-        { status: 400 }
-      );
-    }
-
-    const hash = createHash("sha256").update(buffer).digest("hex");
-    const cached = await getCachedExtract(hash);
-    if (cached) {
-      return NextResponse.json(
-        { ...cached, cached: true },
-        { status: 200 }
-      );
-    }
-
-    const result = await extractTextFromPdf(buffer);
-    await setCachedExtract(hash, result);
+    const parsed = await parseSyllabusWithGemini(text);
+    let events = parsed.events
+      .filter((e) => isValidDate(e.date))
+      .map((e) => ({ ...e, time: isValidTime(e.time) ? e.time : undefined }));
 
     return NextResponse.json(
-      { ...result, cached: false },
+      { events, extract, courseName: parsed.courseName, term: parsed.term },
       { status: 200 }
     );
   } catch (err) {
