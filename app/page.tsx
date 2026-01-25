@@ -15,7 +15,7 @@ export default function Home() {
       </p>
       <Link
         href="/dashboard"
-        className="hover-lift rounded-xl border-2 border-accent bg-accent px-8 py-3 text-base font-semibold text-accent-foreground no-underline transition-colors hover:border-accent/90 hover:bg-accent/90 active:opacity-90"
+        className="btn-ripple hover-lift rounded-xl border-2 border-accent bg-accent px-8 py-3 text-base font-semibold text-accent-foreground no-underline transition-all duration-200 ease-in-out hover:border-accent/90 hover:bg-accent/90 hover:-translate-y-0.5 hover:shadow-lg active:translate-y-0 active:shadow active:opacity-90"
       >
         Launch dashboard
       </Link>

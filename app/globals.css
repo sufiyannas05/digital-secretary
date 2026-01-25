@@ -31,6 +31,9 @@
   --border: #d4c9bc;
   --ring: #a67b5b;
   --hover-lift: 4px;
+  --transition-base: 200ms ease-in-out;
+  --transition-fast: 150ms ease-in-out;
+  --transition-slow: 300ms ease-in-out;
 }
 
 /* Beige palette — dark */
@@ -62,5 +65,216 @@
   }
   .hover-lift:hover {
     transform: translateY(-4px);
+  }
+
+  /* Button ripple utility - add to any button-like element */
+  .btn-ripple {
+    position: relative !important;
+    overflow: hidden !important;
+  }
+
+  .btn-ripple::before {
+    content: '';
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 0;
+    height: 0;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.3);
+    transform: translate(-50%, -50%);
+    transition: width 0.6s ease-out, height 0.6s ease-out;
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  .btn-ripple:active::before,
+  .btn-ripple:focus::before {
+    width: 300px !important;
+    height: 300px !important;
+  }
+
+  .dark .btn-ripple::before {
+    background: rgba(255, 255, 255, 0.2);
+  }
+
+  /* Ensure button content stays above ripple */
+  .btn-ripple > * {
+    position: relative;
+    z-index: 1;
+  }
+}
+
+@layer components {
+  /* Button animations - Ripple effect, hover lift, and smooth transitions */
+  /* Apply to all buttons and button-like elements */
+  button:not([disabled]),
+  a[role="button"],
+  .btn {
+    position: relative !important;
+    overflow: hidden !important;
+    transition: all var(--transition-base) !important;
+  }
+
+  /* Ensure button content is above ripple */
+  button > *,
+  .btn > *,
+  [role="button"] > * {
+    position: relative;
+    z-index: 1;
+  }
+
+  /* Ripple effect on click */
+  button:not([disabled])::before,
+  .btn:not([disabled])::before,
+  a[role="button"]::before {
+    content: '';
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 0;
+    height: 0;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.3);
+    transform: translate(-50%, -50%);
+    transition: width 0.6s ease-out, height 0.6s ease-out;
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  /* Dark theme ripple */
+  .dark button:not([disabled])::before,
+  .dark .btn:not([disabled])::before,
+  .dark a[role="button"]::before {
+    background: rgba(255, 255, 255, 0.2);
+  }
+
+  button:not([disabled]):active::before,
+  .btn:not([disabled]):active::before,
+  a[role="button"]:active::before {
+    width: 300px !important;
+    height: 300px !important;
+  }
+
+  /* Primary button styles - match bg-primary class */
+  button.bg-primary,
+  button[class*="bg-primary"]:not([class*="hover"]),
+  a.bg-primary,
+  a[class*="bg-primary"]:not([class*="hover"]) {
+    box-shadow: 0 2px 4px rgba(166, 123, 91, 0.2) !important;
+  }
+
+  button.bg-primary:hover:not(:disabled),
+  button[class*="bg-primary"]:hover:not(:disabled),
+  a.bg-primary:hover,
+  a[class*="bg-primary"]:hover {
+    transform: translateY(-2px) !important;
+    box-shadow: 0 4px 12px rgba(166, 123, 91, 0.4) !important;
+  }
+
+  button.bg-primary:active:not(:disabled),
+  button[class*="bg-primary"]:active:not(:disabled),
+  a.bg-primary:active,
+  a[class*="bg-primary"]:active {
+    transform: translateY(0) !important;
+    box-shadow: 0 2px 4px rgba(166, 123, 91, 0.2) !important;
+  }
+
+  /* Accent colored buttons (like Launch dashboard) */
+  a[class*="bg-accent"],
+  button[class*="bg-accent"] {
+    box-shadow: 0 2px 4px rgba(166, 123, 91, 0.2) !important;
+  }
+
+  a[class*="bg-accent"]:hover,
+  button[class*="bg-accent"]:hover:not(:disabled) {
+    transform: translateY(-2px) !important;
+    box-shadow: 0 4px 12px rgba(166, 123, 91, 0.4) !important;
+  }
+
+  a[class*="bg-accent"]:active,
+  button[class*="bg-accent"]:active:not(:disabled) {
+    transform: translateY(0) !important;
+    box-shadow: 0 2px 4px rgba(166, 123, 91, 0.2) !important;
+  }
+
+  /* Secondary/outline button styles */
+  button.bg-secondary,
+  button[class*="bg-secondary"]:not([class*="hover"]),
+  button[class*="border-input"],
+  a[class*="border-input"] {
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.1) !important;
+  }
+
+  button.bg-secondary:hover:not(:disabled),
+  button[class*="bg-secondary"]:hover:not(:disabled),
+  button[class*="border-input"]:hover:not(:disabled),
+  a[class*="border-input"]:hover {
+    transform: translateY(-1px) !important;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.15) !important;
+  }
+
+  button.bg-secondary:active:not(:disabled),
+  button[class*="bg-secondary"]:active:not(:disabled),
+  button[class*="border-input"]:active:not(:disabled),
+  a[class*="border-input"]:active {
+    transform: translateY(0) !important;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.1) !important;
+  }
+
+  /* Destructive button styles */
+  button.bg-destructive,
+  button[class*="bg-destructive"]:not([class*="hover"]) {
+    box-shadow: 0 2px 4px rgba(239, 68, 68, 0.2) !important;
+  }
+
+  button.bg-destructive:hover:not(:disabled),
+  button[class*="bg-destructive"]:hover:not(:disabled) {
+    transform: translateY(-2px) !important;
+    box-shadow: 0 4px 12px rgba(239, 68, 68, 0.4) !important;
+  }
+
+  button.bg-destructive:active:not(:disabled),
+  button[class*="bg-destructive"]:active:not(:disabled) {
+    transform: translateY(0) !important;
+    box-shadow: 0 2px 4px rgba(239, 68, 68, 0.2) !important;
+  }
+
+  /* Ghost button styles - buttons with hover:bg-accent but no bg class */
+  button:not([class*="bg-"]):not([class*="border-"]):not([disabled]) {
+    box-shadow: none;
+  }
+
+  button:not([class*="bg-"]):not([class*="border-"]):not([class*="underline"]):hover:not(:disabled) {
+    transform: translateY(-1px) !important;
+  }
+
+  button:not([class*="bg-"]):not([class*="border-"]):not([class*="underline"]):active:not(:disabled) {
+    transform: translateY(0) !important;
+  }
+
+  /* Link button - no lift, just ripple */
+  button[class*="underline"],
+  a[class*="underline"] {
+    box-shadow: none !important;
+  }
+
+  button[class*="underline"]:hover:not(:disabled),
+  a[class*="underline"]:hover {
+    transform: none !important;
+  }
+
+  /* Disable animations for disabled buttons */
+  button:disabled,
+  button[disabled],
+  .btn:disabled {
+    transform: none !important;
+    box-shadow: none !important;
+  }
+
+  button:disabled::before,
+  button[disabled]::before,
+  .btn:disabled::before {
+    display: none !important;
   }
 }

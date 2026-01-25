@@ -10,7 +10,7 @@ export default function LoginPage() {
       </p>
       <Link
         href="/dashboard"
-        className="hover-lift rounded-xl border border-border bg-muted px-6 py-3 text-base font-medium text-foreground no-underline transition-colors hover:bg-muted/80 active:bg-accent active:text-accent-foreground"
+        className="btn-ripple hover-lift rounded-xl border border-border bg-muted px-6 py-3 text-base font-medium text-foreground no-underline transition-all duration-200 ease-in-out hover:bg-muted/80 hover:-translate-y-0.5 hover:shadow-md active:translate-y-0 active:shadow-sm active:bg-accent active:text-accent-foreground"
       >
         Back to dashboard
       </Link>

@@ -28,9 +28,9 @@ export default function CourseTabs({ active, onTab, children }: CourseTabsProps)
             onClick={() => onTab(t.id)}
             className={cn(
               "hover-lift rounded-lg px-4 py-2.5 text-sm font-medium transition-colors",
-              "hover:bg-muted",
+              "hover:bg-muted hover:text-foreground",
               active === t.id
-                ? "bg-accent text-accent-foreground"
+                ? "bg-accent text-accent-foreground hover:text-foreground"
                 : "text-muted-foreground active:bg-accent/15 active:text-accent"
             )}
           >

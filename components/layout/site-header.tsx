@@ -25,9 +25,9 @@ export default function SiteHeader() {
             onClick={toggle}
             aria-label={theme === "light" ? "Switch to dark mode" : "Switch to light mode"}
             className={cn(
-              "hover-lift flex h-10 w-10 items-center justify-center rounded-lg border border-border bg-muted/60 text-muted-foreground transition-colors",
-              "hover:bg-muted hover:text-foreground",
-              "active:bg-accent active:text-accent-foreground"
+              "btn-ripple hover-lift flex h-10 w-10 items-center justify-center rounded-lg border border-border bg-muted/60 text-muted-foreground transition-all duration-200 ease-in-out",
+              "hover:bg-muted hover:text-foreground hover:-translate-y-0.5 hover:shadow-md",
+              "active:translate-y-0 active:shadow-sm active:bg-accent active:text-accent-foreground"
             )}
           >
             {theme === "light" ? <Sun className="h-5 w-5" /> : <Moon className="h-5 w-5" />}
@@ -37,9 +37,9 @@ export default function SiteHeader() {
           <Link
             href="/login"
             className={cn(
-              "hover-lift flex h-10 items-center rounded-lg border border-border bg-muted/60 px-4 text-sm font-medium text-foreground no-underline transition-colors",
-              "hover:bg-muted",
-              "active:bg-accent active:text-accent-foreground"
+              "btn-ripple hover-lift flex h-10 items-center rounded-lg border border-border bg-muted/60 px-4 text-sm font-medium text-foreground no-underline transition-all duration-200 ease-in-out",
+              "hover:bg-muted hover:-translate-y-0.5 hover:shadow-md",
+              "active:translate-y-0 active:shadow-sm active:bg-accent active:text-accent-foreground"
             )}
           >
             Login
