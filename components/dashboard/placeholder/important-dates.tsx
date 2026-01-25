@@ -1,6 +1,6 @@
 "use client";
 
-import { Calendar } from "lucide-react";
+import { Calendar, Download } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
 const PLACEHOLDER_DATES = [
@@ -66,6 +66,16 @@ function downloadIcs(events: { label: string; date: string }[]) {
   URL.revokeObjectURL(url);
 }
 
+function openCalendarApp(events: { label: string; date: string }[]) {
+  const year = new Date().getFullYear();
+  const ics = buildIcs(events, year);
+  const blob = new Blob([ics], { type: "text/calendar;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  window.open(url, "_blank");
+  // Clean up after a delay to allow the browser to process the file
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 export default function ImportantDates() {
   return (
     <div className="flex flex-col gap-4">
@@ -80,15 +90,26 @@ export default function ImportantDates() {
           </li>
         ))}
       </ul>
-      <Button
-        type="button"
-        variant="outline"
-        className="w-full sm:w-auto gap-2"
-        onClick={() => downloadIcs(PLACEHOLDER_DATES)}
-      >
-        <Calendar className="h-4 w-4" aria-hidden />
-        Send events to calendar
-      </Button>
+      <div className="flex gap-3">
+        <Button
+          type="button"
+          variant="outline"
+          className="flex-1 h-12 gap-2"
+          onClick={() => downloadIcs(PLACEHOLDER_DATES)}
+        >
+          <Download className="h-4 w-4" aria-hidden />
+          Download ICS file
+        </Button>
+        <Button
+          type="button"
+          variant="outline"
+          className="flex-1 h-12 gap-2"
+          onClick={() => openCalendarApp(PLACEHOLDER_DATES)}
+        >
+          <Calendar className="h-4 w-4" aria-hidden />
+          Send events to calendar
+        </Button>
+      </div>
     </div>
   );
 }
