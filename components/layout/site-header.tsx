@@ -1,8 +1,9 @@
 import Link from "next/link";
+import { HeaderAuth } from "@/components/auth/header-auth";
 
 const navLinks = [
   { href: "/dashboard", label: "Dashboard" },
-  { href: "#how-it-works", label: "How it works" },
+  { href: "/#how-it-works", label: "How it works" },
 ];
 
 export default function SiteHeader() {
@@ -22,12 +23,7 @@ export default function SiteHeader() {
               {link.label}
             </Link>
           ))}
-          <Link
-            href="/dashboard"
-            className="rounded-md border border-border px-3 py-1.5 text-sm font-medium text-foreground transition hover:bg-accent"
-          >
-            Sign in
-          </Link>
+          <HeaderAuth />
         </nav>
       </div>
     </header>
