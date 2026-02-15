@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import { Calendar, Download } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
@@ -66,17 +67,76 @@ function downloadIcs(events: { label: string; date: string }[]) {
   URL.revokeObjectURL(url);
 }
 
-function openCalendarApp(events: { label: string; date: string }[]) {
+function convertToCalendarEvents(
+  events: { label: string; date: string }[],
+  year: number
+): Array<{ summary: string; start: { date: string }; end: { date: string } }> {
+  return events
+    .map((e) => {
+      const start = parseDate(e.date, year);
+      if (!start) return null;
+      const end = new Date(start);
+      end.setDate(end.getDate() + 1);
+      const startDate = start.toISOString().slice(0, 10);
+      const endDate = end.toISOString().slice(0, 10);
+      return {
+        summary: e.label,
+        start: { date: startDate },
+        end: { date: endDate },
+      };
+    })
+    .filter((e): e is { summary: string; start: { date: string }; end: { date: string } } => e !== null);
+}
+
+async function sendToCalendar(events: { label: string; date: string }[]) {
   const year = new Date().getFullYear();
-  const ics = buildIcs(events, year);
-  const blob = new Blob([ics], { type: "text/calendar;charset=utf-8" });
-  const url = URL.createObjectURL(blob);
-  window.open(url, "_blank");
-  // Clean up after a delay to allow the browser to process the file
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  const calendarEvents = convertToCalendarEvents(events, year);
+
+  const response = await fetch("/api/calendar/insert", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ events: calendarEvents }),
+  });
+
+  const data = await response.json();
+
+  if (!response.ok) {
+    throw new Error(data.error || `HTTP ${response.status}`);
+  }
+
+  return data;
 }
 
 export default function ImportantDates() {
+  const [isSending, setIsSending] = useState(false);
+  const [message, setMessage] = useState<{ type: "success" | "error"; text: string } | null>(null);
+
+  const handleSendToCalendar = async () => {
+    setIsSending(true);
+    setMessage(null);
+    try {
+      const result = await sendToCalendar(PLACEHOLDER_DATES);
+      if (result.errors && result.errors.length > 0) {
+        setMessage({
+          type: "error",
+          text: `Failed to send ${result.failed} event(s). ${result.success} sent successfully.`,
+        });
+      } else {
+        setMessage({
+          type: "success",
+          text: `Successfully sent ${result.success} event(s) to your Google Calendar!`,
+        });
+      }
+    } catch (error) {
+      setMessage({
+        type: "error",
+        text: error instanceof Error ? error.message : "Failed to send events to calendar",
+      });
+    } finally {
+      setIsSending(false);
+    }
+  };
+
   return (
     <div className="flex flex-col gap-4">
       <ul className="space-y-3">
@@ -90,6 +150,17 @@ export default function ImportantDates() {
           </li>
         ))}
       </ul>
+      {message && (
+        <div
+          className={`rounded-lg border px-4 py-3 text-sm ${
+            message.type === "success"
+              ? "border-green-500/50 bg-green-500/10 text-green-700 dark:text-green-400"
+              : "border-red-500/50 bg-red-500/10 text-red-700 dark:text-red-400"
+          }`}
+        >
+          {message.text}
+        </div>
+      )}
       <div className="flex gap-3">
         <Button
           type="button"
@@ -104,10 +175,11 @@ export default function ImportantDates() {
           type="button"
           variant="outline"
           className="flex-1 h-12 gap-2"
-          onClick={() => openCalendarApp(PLACEHOLDER_DATES)}
+          onClick={handleSendToCalendar}
+          disabled={isSending}
         >
           <Calendar className="h-4 w-4" aria-hidden />
-          Send events to calendar
+          {isSending ? "Sending..." : "Send events to calendar"}
         </Button>
       </div>
     </div>
